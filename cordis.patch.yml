@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-meetnotes
+      name: dsh-meetnotes
+      config: {}
