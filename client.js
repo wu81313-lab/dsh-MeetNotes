@@ -200,8 +200,6 @@ window.__ModuleLoader__.load({
               h('span', { className: 'mt-dev-key' }, '当前扬声器'),
               h('span', { className: 'mt-dev-val' }, speaker || '读取中…'))),
           h('div', { className: 'mt-field' },
-            h('button', { type: 'button', className: 'mt-btn', 'data-variant': 'ghost', onClick: () => void switchSpeaker() },
-              (speaker && speaker.includes('CABLE') ? '切回电脑扬声器' : '一键切到 CABLE Input')),
             h('button', { type: 'button', className: 'mt-btn', 'data-variant': 'ghost', onClick: () => void openListen() }, '打开 CABLE Output 侦听设置'),
             h('button', { type: 'button', className: 'mt-btn', 'data-variant': 'ghost', onClick: () => void refreshDevices() }, '刷新设备列表')),
           h('div', { className: 'mt-hint' }, '切到 CABLE Input 才能录对方声音；需在系统声音设置里对 CABLE Output 开一次「侦听回放」，才能边录边听到对方。')));
