@@ -20,7 +20,7 @@ export function apply(ctx, config) {
   const MODEL_DIR = config.modelPath || ''
   let DEFAULT_DIR = config.outputDir || ''
 
-  const state = { status: 'idle', proc: null, wavPath: null, outputDir: null, startedAt: null }
+  const state = { status: 'idle', proc: null, outDir: null, outputDir: null, startedAt: null }
 
   const runPython = (args) => spawn(PYTHON, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
 
@@ -57,15 +57,15 @@ export function apply(ctx, config) {
   async function startRecording(outputDir) {
     if (state.status === 'recording') throw new Error('已在录制中，请先结束')
     if (state.status === 'transcribing') throw new Error('正在转写中，请稍候')
-    const wavPath = join(tmpdir(), `meeting_${Date.now()}.wav`)
+    const outDir = join(tmpdir(), `meeting_${Date.now()}`)
     const stopFile = join(tmpdir(), `meeting_${Date.now()}.stop`)
     try { rmSync(stopFile, { force: true }) } catch {}
     const script = join(__dirname, 'scripts', 'record.py')
-    const proc = runPython([script, '--out', wavPath, '--stop-file', stopFile])
+    const proc = runPython([script, '--out-dir', outDir, '--stop-file', stopFile])
     proc.stderr.on('data', () => {})
     state.status = 'recording'
     state.proc = proc
-    state.wavPath = wavPath
+    state.outDir = outDir
     state.stopFile = stopFile
     state.outputDir = outputDir || DEFAULT_DIR || process.cwd()
     state.startedAt = Date.now()
@@ -83,7 +83,9 @@ export function apply(ctx, config) {
     state.status = 'transcribing'
     const txtTemp = join(tmpdir(), `meeting_${Date.now()}.txt`)
     const script = join(__dirname, 'scripts', 'transcribe.py')
-    const tp = runPython([script, '--audio', state.wavPath, '--model', MODEL_DIR, '--out', txtTemp])
+    const remoteWav = join(state.outDir, 'remote.wav')
+    const localWav = join(state.outDir, 'local.wav')
+    const tp = runPython([script, '--remote-wav', remoteWav, '--local-wav', localWav, '--out', txtTemp])
     const code = await waitClose(tp, 600000)
     if (code !== 0) throw new Error('转写进程退出码 ' + code)
     const text = readFileSync(txtTemp, 'utf-8')

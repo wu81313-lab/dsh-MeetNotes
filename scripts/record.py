@@ -33,7 +33,7 @@ def save_wav(path, data, sr):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--out', required=True)
+    ap.add_argument('--out-dir', required=True)
     ap.add_argument('--duration', type=float, default=0.0)
     ap.add_argument('--stop-file', default=None)
     args = ap.parse_args()
@@ -43,6 +43,7 @@ def main():
         print("DEVICE_ERROR", file=sys.stderr)
         sys.exit(2)
 
+    os.makedirs(args.out_dir, exist_ok=True)
     chunks_cable = []
     chunks_mic = []
     stop = threading.Event()
@@ -77,17 +78,17 @@ def main():
 
     arr_cable = to_mono(np.concatenate(chunks_cable)) if chunks_cable else np.zeros(0, dtype=np.float32)
     arr_mic = to_mono(np.concatenate(chunks_mic)) if chunks_mic else np.zeros(0, dtype=np.float32)
-    n = max(len(arr_cable), len(arr_mic))
-    mixed = np.zeros(n, dtype=np.float32)
-    if len(arr_cable):
-        mixed[:len(arr_cable)] += arr_cable
-    if len(arr_mic):
-        mixed[:len(arr_mic)] += arr_mic
-    peak = float(np.abs(mixed).max()) if n else 0.0
-    if peak > 1.0:
-        mixed = mixed / peak
-    save_wav(args.out, mixed, SR)
-    print("RECORD_DONE " + args.out)
+
+    def normalize(a):
+        peak = float(np.abs(a).max()) if len(a) else 0.0
+        return a / peak if peak > 1.0 else a
+
+    # 双路独立保存（对方=cable/remote，自己=mic/local），不混音
+    remote_path = os.path.join(args.out_dir, 'remote.wav')
+    local_path = os.path.join(args.out_dir, 'local.wav')
+    save_wav(remote_path, normalize(arr_cable), SR)
+    save_wav(local_path, normalize(arr_mic), SR)
+    print("RECORD_DONE " + remote_path + "|" + local_path)
 
 
 if __name__ == '__main__':
