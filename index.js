@@ -79,23 +79,29 @@ export function apply(ctx, config) {
       if (state.stopFile) writeFileSync(state.stopFile, '1')
       else { proc.stdin.write('\n'); proc.stdin.end() }
     } catch {}
-    await waitClose(proc, 30000)
-    state.status = 'transcribing'
-    const txtTemp = join(tmpdir(), `meeting_${Date.now()}.txt`)
-    const script = join(__dirname, 'scripts', 'transcribe.py')
-    const remoteWav = join(state.outDir, 'remote.wav')
-    const localWav = join(state.outDir, 'local.wav')
-    const tp = runPython([script, '--remote-wav', remoteWav, '--local-wav', localWav, '--out', txtTemp])
-    const code = await waitClose(tp, 600000)
-    if (code !== 0) throw new Error('转写进程退出码 ' + code)
-    const text = readFileSync(txtTemp, 'utf-8')
-    mkdirSync(state.outputDir, { recursive: true })
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-    const outFile = join(state.outputDir, `会议记录_${stamp}.md`)
-    writeFileSync(outFile, `# 会议记录 ${stamp}\n\n${text}\n`, 'utf-8')
-    state.status = 'idle'
-    state.proc = null
-    return { status: 'done', outputFile: outFile, text }
+    try {
+      // 大文件（1-2 小时录音约 500-600MB）保存耗时长，给足 3 分钟
+      await waitClose(proc, 180000)
+      state.status = 'transcribing'
+      const txtTemp = join(tmpdir(), `meeting_${Date.now()}.txt`)
+      const script = join(__dirname, 'scripts', 'transcribe.py')
+      const remoteWav = join(state.outDir, 'remote.wav')
+      const localWav = join(state.outDir, 'local.wav')
+      const tp = runPython([script, '--remote-wav', remoteWav, '--local-wav', localWav, '--out', txtTemp])
+      // 长会议双路转写可能几十分钟，给足 2 小时
+      const code = await waitClose(tp, 7200000)
+      if (code !== 0) throw new Error('转写进程退出码 ' + code)
+      const text = readFileSync(txtTemp, 'utf-8')
+      mkdirSync(state.outputDir, { recursive: true })
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+      const outFile = join(state.outputDir, `会议记录_${stamp}.md`)
+      writeFileSync(outFile, `# 会议记录 ${stamp}\n\n${text}\n`, 'utf-8')
+      return { status: 'done', outputFile: outFile, text }
+    } finally {
+      // 无论成功失败都重置状态，避免卡在 recording/transcribing
+      state.status = 'idle'
+      state.proc = null
+    }
   }
 
   function getStatus() {
