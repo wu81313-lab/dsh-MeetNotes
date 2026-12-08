@@ -59,7 +59,9 @@ export function apply(ctx, config) {
   async function startRecording(outputDir) {
     if (state.status === 'recording') throw new Error('已在录制中，请先结束')
     if (state.status === 'transcribing') throw new Error('正在转写中，请稍候')
-    const outDir = join(tmpdir(), `meeting_${Date.now()}`)
+    const baseDir = outputDir || DEFAULT_DIR || process.cwd()
+    const outDir = join(baseDir, `meeting_${Date.now()}`)
+    mkdirSync(baseDir, { recursive: true })
     const stopFile = join(tmpdir(), `meeting_${Date.now()}.stop`)
     try { rmSync(stopFile, { force: true }) } catch {}
     const script = join(__dirname, 'scripts', 'record.py')
@@ -69,9 +71,9 @@ export function apply(ctx, config) {
     state.proc = proc
     state.outDir = outDir
     state.stopFile = stopFile
-    state.outputDir = outputDir || DEFAULT_DIR || process.cwd()
+    state.outputDir = baseDir
     state.startedAt = Date.now()
-    return { status: 'recording', startedAt: new Date(state.startedAt).toISOString(), outputDir: state.outputDir }
+    return { status: 'recording', startedAt: new Date(state.startedAt).toISOString(), outputDir: state.outputDir, audioDir: outDir }
   }
 
   async function stopRecording() {
@@ -110,45 +112,51 @@ export function apply(ctx, config) {
   }
 
   function audioInfo() {
-    const tmp = tmpdir()
+    const roots = new Set([tmpdir()])
+    if (DEFAULT_DIR) roots.add(DEFAULT_DIR)
     let bytes = 0
     let count = 0
-    try {
-      for (const name of readdirSync(tmp)) {
-        if (!name.startsWith('meeting_')) continue
-        const p = join(tmp, name)
-        try {
-          const st = statSync(p)
-          if (!st.isDirectory()) continue
-          count++
-          for (const f of readdirSync(p)) {
-            try { bytes += statSync(join(p, f)).size } catch {}
-          }
-        } catch {}
-      }
-    } catch {}
+    for (const root of roots) {
+      try {
+        for (const name of readdirSync(root)) {
+          if (!name.startsWith('meeting_')) continue
+          const p = join(root, name)
+          try {
+            const st = statSync(p)
+            if (!st.isDirectory()) continue
+            count++
+            for (const f of readdirSync(p)) {
+              try { bytes += statSync(join(p, f)).size } catch {}
+            }
+          } catch {}
+        }
+      } catch {}
+    }
     return { count, bytes }
   }
 
   async function cleanupAudio() {
-    const tmp = tmpdir()
+    const roots = new Set([tmpdir()])
+    if (DEFAULT_DIR) roots.add(DEFAULT_DIR)
     let count = 0
     let bytes = 0
-    try {
-      for (const name of readdirSync(tmp)) {
-        if (!name.startsWith('meeting_')) continue
-        const p = join(tmp, name)
-        try {
-          const st = statSync(p)
-          if (!st.isDirectory()) continue
-          for (const f of readdirSync(p)) {
-            try { bytes += statSync(join(p, f)).size } catch {}
-          }
-          rmSync(p, { recursive: true, force: true })
-          count++
-        } catch {}
-      }
-    } catch {}
+    for (const root of roots) {
+      try {
+        for (const name of readdirSync(root)) {
+          if (!name.startsWith('meeting_')) continue
+          const p = join(root, name)
+          try {
+            const st = statSync(p)
+            if (!st.isDirectory()) continue
+            for (const f of readdirSync(p)) {
+              try { bytes += statSync(join(p, f)).size } catch {}
+            }
+            rmSync(p, { recursive: true, force: true })
+            count++
+          } catch {}
+        }
+      } catch {}
+    }
     return { deleted: count, bytes }
   }
 
