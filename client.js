@@ -73,12 +73,13 @@ window.__ModuleLoader__.load({
       const [devices, setDevices] = React.useState(null);
       const [speaker, setSpeaker] = React.useState('');
       const [audioInfo, setAudioInfo] = React.useState(null);
+      const [autoDelete, setAutoDelete] = React.useState(true);
       const [msg, setMsg] = React.useState(null);
       const [busy, setBusy] = React.useState(false);
 
       const refreshAll = async () => {
         try { const s = await call('/status'); setStatus(s?.status || 'idle'); } catch { /* 连接失败不阻塞 */ }
-        try { const c = await call('/settings'); setOutputDir(c?.outputDir || ''); } catch { /* ignore */ }
+        try { const c = await call('/settings'); setOutputDir(c?.outputDir || ''); if (typeof c?.autoDeleteAudio === 'boolean') setAutoDelete(c.autoDeleteAudio); } catch { /* ignore */ }
         try { const d = await call('/devices'); setDevices(d); } catch { /* ignore */ }
         try { const sp = await call('/speaker'); setSpeaker(sp?.speaker || ''); } catch { /* ignore */ }
         try { const ai = await call('/audio-info'); setAudioInfo(ai); } catch { /* ignore */ }
@@ -168,6 +169,16 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const toggleAutoDelete = async (next) => {
+        try {
+          const v = await call('/settings', 'POST', { autoDeleteAudio: next });
+          setAutoDelete(v?.autoDeleteAudio !== false);
+          setMsg(next ? '已开启：转写后自动删除录音' : '已关闭：录音文件保留');
+        } catch (e) {
+          setMsg('设置失败：' + (e && e.message ? e.message : e));
+        }
+      };
+
       const recording = status === 'recording';
       const transcribing = status === 'transcribing';
 
@@ -198,6 +209,10 @@ window.__ModuleLoader__.load({
               onChange: e => setOutputDir(e.target.value),
             }),
             h('button', { type: 'button', className: 'mt-btn', 'data-variant': 'ghost', disabled: busy, onClick: () => void saveDir() }, '保存')),
+          h('div', { className: 'mt-field' },
+            h('span', { className: 'mt-field-label' }, '转写后删录音'),
+            h('input', { type: 'checkbox', checked: autoDelete, onChange: (e) => void toggleAutoDelete(e.target.checked) }),
+            h('span', { className: 'mt-hint' }, autoDelete ? '已开启（只保留文字稿）' : '已关闭（保留录音文件）')),
           h('div', { className: 'mt-hint' }, '开始录制前设置；会后转写结果自动保存到这里。')),
 
         h('div', { className: 'mt-card' },

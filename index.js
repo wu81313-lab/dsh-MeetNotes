@@ -20,7 +20,7 @@ export function apply(ctx, config) {
   const PYTHON = config.pythonPath || 'C:\\Python314\\python.exe'
   const MODEL_DIR = config.modelPath || ''
   let DEFAULT_DIR = config.outputDir || ''
-  const AUTO_DELETE_AUDIO = config.autoDeleteAudio !== false
+  let AUTO_DELETE_AUDIO = config.autoDeleteAudio !== false
 
   const state = { status: 'idle', proc: null, outDir: null, outputDir: null, startedAt: null }
 
@@ -165,19 +165,24 @@ export function apply(ctx, config) {
   }
 
   function getSettings() {
-    return { outputDir: DEFAULT_DIR, pythonPath: PYTHON, modelPath: MODEL_DIR }
+    return { outputDir: DEFAULT_DIR, pythonPath: PYTHON, modelPath: MODEL_DIR, autoDeleteAudio: AUTO_DELETE_AUDIO }
   }
 
-  async function saveOutputDir(dir) {
-    DEFAULT_DIR = dir
+  async function saveSettings(patch) {
+    if (typeof patch.outputDir === 'string') DEFAULT_DIR = patch.outputDir
+    if (typeof patch.autoDeleteAudio === 'boolean') AUTO_DELETE_AUDIO = patch.autoDeleteAudio
     try {
       const entry = ctx.fiber?.entry
       const editor = ctx.get('configEditor')
       if (entry !== undefined && editor !== undefined) {
-        await editor.edit(entry, (current) => ({ ...(current || {}), outputDir: dir }))
+        await editor.edit(entry, (current) => ({
+          ...(current || {}),
+          ...(typeof patch.outputDir === 'string' ? { outputDir: patch.outputDir } : {}),
+          ...(typeof patch.autoDeleteAudio === 'boolean' ? { autoDeleteAudio: patch.autoDeleteAudio } : {}),
+        }))
       }
     } catch { /* 持久化失败不影响内存值 */ }
-    return { outputDir: DEFAULT_DIR }
+    return { outputDir: DEFAULT_DIR, autoDeleteAudio: AUTO_DELETE_AUDIO }
   }
 
   async function listDevices() {
@@ -272,7 +277,7 @@ export function apply(ctx, config) {
       if (method === 'POST' && route === '/stop') return json(res, 200, await stopRecording())
       if (method === 'POST' && route === '/settings') {
         const body = await readBody(req)
-        return json(res, 200, await saveOutputDir(typeof body.outputDir === 'string' ? body.outputDir : DEFAULT_DIR))
+        return json(res, 200, await saveSettings(body))
       }
       json(res, 404, { error: `未知接口 ${method} ${route}` })
     } catch (e) {
