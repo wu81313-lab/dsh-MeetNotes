@@ -1,5 +1,6 @@
 import sys
 import re
+import wave
 
 try:
     sys.stdout.reconfigure(encoding='utf-8')
@@ -36,6 +37,16 @@ def fmt_time(ms):
     if h > 0:
         return f"{h:02d}:{m:02d}:{s:02d}"
     return f"{m:02d}:{s:02d}"
+
+
+def audio_duration(path):
+    """返回音频时长（秒）；文件无效返回 0"""
+    try:
+        with wave.open(path, 'rb') as w:
+            rate = w.getframerate()
+            return w.getnframes() / rate if rate else 0
+    except Exception:
+        return 0
 
 
 def transcribe_timed(path, label):
@@ -97,9 +108,15 @@ def main():
     args = ap.parse_args()
 
     if args.remote_wav and args.local_wav:
-        remote = transcribe_timed(args.remote_wav, "对方")
-        local = transcribe_timed(args.local_wav, "我")
-        text = merge_timed(remote + local)
+        dur_r = audio_duration(args.remote_wav)
+        dur_l = audio_duration(args.local_wav)
+        # 空录音（时长 < 0.5 秒）直接返回空文字，避免转写引擎报错
+        if dur_r < 0.5 and dur_l < 0.5:
+            text = ''
+        else:
+            remote = transcribe_timed(args.remote_wav, "对方") if dur_r >= 0.5 else []
+            local = transcribe_timed(args.local_wav, "我") if dur_l >= 0.5 else []
+            text = merge_timed(remote + local)
     elif args.audio:
         if args.engine == 'whisper':
             text = run_whisper(args.audio, args.model or '')
