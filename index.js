@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import z from '@deepseek-ai/schemastery'
 
@@ -13,12 +13,14 @@ export const Config = z.object({
   outputDir: z.string().description('文字稿默认落盘目录（开始录制时未单独指定则用这里）').default(''),
   pythonPath: z.string().description('Python 解释器绝对路径').default('C:\\Python314\\python.exe'),
   modelPath: z.string().description('FunASR 模型名或本地路径（SenseVoiceSmall 或 Paraformer）').default('iic/SenseVoiceSmall'),
+  autoDeleteAudio: z.boolean().description('转写完成后自动删除录音文件').default(true),
 })
 
 export function apply(ctx, config) {
   const PYTHON = config.pythonPath || 'C:\\Python314\\python.exe'
   const MODEL_DIR = config.modelPath || ''
   let DEFAULT_DIR = config.outputDir || ''
+  const AUTO_DELETE_AUDIO = config.autoDeleteAudio !== false
 
   const state = { status: 'idle', proc: null, outDir: null, outputDir: null, startedAt: null }
 
@@ -96,12 +98,58 @@ export function apply(ctx, config) {
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
       const outFile = join(state.outputDir, `会议记录_${stamp}.md`)
       writeFileSync(outFile, `# 会议记录 ${stamp}\n\n${text}\n`, 'utf-8')
+      if (AUTO_DELETE_AUDIO && state.outDir) {
+        try { rmSync(state.outDir, { recursive: true, force: true }) } catch {}
+      }
       return { status: 'done', outputFile: outFile, text }
     } finally {
       // 无论成功失败都重置状态，避免卡在 recording/transcribing
       state.status = 'idle'
       state.proc = null
     }
+  }
+
+  function audioInfo() {
+    const tmp = tmpdir()
+    let bytes = 0
+    let count = 0
+    try {
+      for (const name of readdirSync(tmp)) {
+        if (!name.startsWith('meeting_')) continue
+        const p = join(tmp, name)
+        try {
+          const st = statSync(p)
+          if (!st.isDirectory()) continue
+          count++
+          for (const f of readdirSync(p)) {
+            try { bytes += statSync(join(p, f)).size } catch {}
+          }
+        } catch {}
+      }
+    } catch {}
+    return { count, bytes }
+  }
+
+  async function cleanupAudio() {
+    const tmp = tmpdir()
+    let count = 0
+    let bytes = 0
+    try {
+      for (const name of readdirSync(tmp)) {
+        if (!name.startsWith('meeting_')) continue
+        const p = join(tmp, name)
+        try {
+          const st = statSync(p)
+          if (!st.isDirectory()) continue
+          for (const f of readdirSync(p)) {
+            try { bytes += statSync(join(p, f)).size } catch {}
+          }
+          rmSync(p, { recursive: true, force: true })
+          count++
+        } catch {}
+      }
+    } catch {}
+    return { deleted: count, bytes }
   }
 
   function getStatus() {
@@ -207,6 +255,8 @@ export function apply(ctx, config) {
       if (method === 'GET' && route === '/status') return json(res, 200, getStatus())
       if (method === 'GET' && route === '/settings') return json(res, 200, getSettings())
       if (method === 'GET' && route === '/devices') return json(res, 200, await listDevices())
+      if (method === 'GET' && route === '/audio-info') return json(res, 200, audioInfo())
+      if (method === 'POST' && route === '/cleanup-audio') return json(res, 200, await cleanupAudio())
       if (method === 'GET' && route === '/speaker') return json(res, 200, { speaker: await getSpeaker() })
       if (method === 'POST' && route === '/speaker/toggle') return json(res, 200, await toggleSpeaker())
       if (method === 'POST' && route === '/open-sound-settings') return json(res, 200, await openListenSettings())

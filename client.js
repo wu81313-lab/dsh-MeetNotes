@@ -72,6 +72,7 @@ window.__ModuleLoader__.load({
       const [outputDir, setOutputDir] = React.useState('');
       const [devices, setDevices] = React.useState(null);
       const [speaker, setSpeaker] = React.useState('');
+      const [audioInfo, setAudioInfo] = React.useState(null);
       const [msg, setMsg] = React.useState(null);
       const [busy, setBusy] = React.useState(false);
 
@@ -80,6 +81,7 @@ window.__ModuleLoader__.load({
         try { const c = await call('/settings'); setOutputDir(c?.outputDir || ''); } catch { /* ignore */ }
         try { const d = await call('/devices'); setDevices(d); } catch { /* ignore */ }
         try { const sp = await call('/speaker'); setSpeaker(sp?.speaker || ''); } catch { /* ignore */ }
+        try { const ai = await call('/audio-info'); setAudioInfo(ai); } catch { /* ignore */ }
       };
       React.useEffect(() => {
         void refreshAll();
@@ -155,6 +157,17 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const cleanupAudio = async () => {
+        try {
+          const v = await call('/cleanup-audio', 'POST');
+          const mb = ((v?.bytes || 0) / 1024 / 1024).toFixed(1);
+          setMsg(`已删除 ${v?.deleted || 0} 个录音目录，释放 ${mb} MB`);
+          try { const ai = await call('/audio-info'); setAudioInfo(ai); } catch { /* ignore */ }
+        } catch (e) {
+          setMsg('清理失败：' + (e && e.message ? e.message : e));
+        }
+      };
+
       const recording = status === 'recording';
       const transcribing = status === 'transcribing';
 
@@ -201,7 +214,9 @@ window.__ModuleLoader__.load({
               h('span', { className: 'mt-dev-val' }, speaker || '读取中…'))),
           h('div', { className: 'mt-field' },
             h('button', { type: 'button', className: 'mt-btn', 'data-variant': 'ghost', onClick: () => void openListen() }, '打开 CABLE Output 侦听设置'),
-            h('button', { type: 'button', className: 'mt-btn', 'data-variant': 'ghost', onClick: () => void refreshDevices() }, '刷新设备列表')),
+            h('button', { type: 'button', className: 'mt-btn', 'data-variant': 'ghost', onClick: () => void refreshDevices() }, '刷新设备列表'),
+            h('button', { type: 'button', className: 'mt-btn', 'data-variant': 'ghost', onClick: () => void cleanupAudio() }, '删除全部录音文件')),
+          audioInfo !== null && audioInfo.count > 0 ? h('div', { className: 'mt-hint' }, `录音临时文件：${audioInfo.count} 个，占用 ${(audioInfo.bytes / 1024 / 1024).toFixed(1)} MB`) : null,
           h('div', { className: 'mt-hint' }, '切到 CABLE Input 才能录对方声音；需在系统声音设置里对 CABLE Output 开一次「侦听回放」，才能边录边听到对方。')));
     }
 
